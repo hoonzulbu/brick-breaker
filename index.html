@@ -42,6 +42,30 @@ const ball = { r: 7, x: 0, y: 0, dx: 0, dy: 0, speed: 5 };
 let bricks = [];
 const keys = {};
 
+// ---- 아이템 ----
+const ITEM_CHANCE = 0.2;         // 벽돌을 깰 때 아이템이 나올 확률
+const ITEM_SIZE = 18, ITEM_SPEED = 2.5;
+const PADDLE_BASE_W = 90;
+const WIDE_TIME = 5000;          // 확장 지속 시간(ms)
+let items = [];
+let wideLeft = 0;                // 남은 확장 시간(ms)
+
+// ---- 가속 ----
+const SPEED_UP_PER_SEC = 0.1;    // 초당 공 속도 증가량
+const MAX_SPEED = 12;            // 최대 속도
+
+function setPaddleWidth(w) {     // 중심은 유지한 채 길이만 변경
+  const center = paddle.x + paddle.w / 2;
+  paddle.w = w;
+  paddle.x = Math.max(0, Math.min(W - w, center - w / 2));
+}
+
+function resetItems() {
+  items = [];
+  wideLeft = 0;
+  setPaddleWidth(PADDLE_BASE_W);
+}
+
 function buildBricks() {
   bricks = [];
   for (let r = 0; r < ROWS; r++)
@@ -64,11 +88,13 @@ function launch() {
 
 function newGame() {
   score = 0; lives = 3; level = 1; ball.speed = 5;
+  resetItems();
   buildBricks(); resetBall(); state = 'ready';
 }
 
 function nextLevel() {
   level++; ball.speed = 5 + (level - 1) * 0.5;
+  resetItems();
   buildBricks(); resetBall(); state = 'ready';
 }
 
@@ -112,6 +138,27 @@ function update(dt) {
   if (state === 'ready') { resetBall(); return; }
   if (state !== 'play') return;
 
+  // 아이템 이동 / 획득
+  for (const it of items) it.y += ITEM_SPEED * dt;
+  items = items.filter(it => {
+    const caught = it.y + ITEM_SIZE / 2 >= paddle.y &&
+                   it.y - ITEM_SIZE / 2 <= paddle.y + paddle.h &&
+                   it.x >= paddle.x - ITEM_SIZE / 2 &&
+                   it.x <= paddle.x + paddle.w + ITEM_SIZE / 2;
+    if (caught) { wideLeft = WIDE_TIME; setPaddleWidth(PADDLE_BASE_W * 1.5); }
+    return !caught && it.y - ITEM_SIZE / 2 <= H;
+  });
+  if (wideLeft > 0) {
+    wideLeft -= dt * 16.667;
+    if (wideLeft <= 0) { wideLeft = 0; setPaddleWidth(PADDLE_BASE_W); }
+  }
+
+  // 시간이 지날수록 공 가속
+  ball.speed = Math.min(ball.speed + SPEED_UP_PER_SEC * dt / 60, MAX_SPEED);
+  const mag = Math.hypot(ball.dx, ball.dy);
+  ball.dx *= ball.speed / mag;
+  ball.dy *= ball.speed / mag;
+
   ball.x += ball.dx * dt;
   ball.y += ball.dy * dt;
 
@@ -137,6 +184,7 @@ function update(dt) {
         ball.y + ball.r > b.y && ball.y - ball.r < b.y + BH) {
       b.alive = false;
       score += 10;
+      if (Math.random() < ITEM_CHANCE) items.push({ x: b.x + BW / 2, y: b.y + BH / 2 });
       const overlapX = Math.min(ball.x + ball.r - b.x, b.x + BW - (ball.x - ball.r));
       const overlapY = Math.min(ball.y + ball.r - b.y, b.y + BH - (ball.y - ball.r));
       if (overlapX < overlapY) ball.dx = -ball.dx; else ball.dy = -ball.dy;
@@ -151,7 +199,7 @@ function update(dt) {
   if (ball.y - ball.r > H) {
     lives--;
     if (lives <= 0) { saveHigh(); state = 'over'; }
-    else { state = 'ready'; resetBall(); }
+    else { state = 'ready'; resetBall(); resetItems(); ball.speed = 5 + (level - 1) * 0.5; }
   }
 }
 
@@ -177,6 +225,20 @@ function draw() {
   ctx.fillStyle = '#f4efe4';
   ctx.beginPath(); ctx.roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 6); ctx.fill();
   ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2); ctx.fill();
+
+  // 아이템 + 남은 시간 막대
+  for (const it of items) {
+    ctx.fillStyle = '#7bd9a5';
+    ctx.beginPath(); ctx.roundRect(it.x - ITEM_SIZE / 2, it.y - ITEM_SIZE / 2, ITEM_SIZE, ITEM_SIZE, 5); ctx.fill();
+    ctx.fillStyle = '#1c2140';
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('↔', it.x, it.y + 5);
+  }
+  if (wideLeft > 0) {
+    ctx.fillStyle = '#7bd9a5';
+    ctx.fillRect(0, H - 4, W * wideLeft / WIDE_TIME, 4);
+  }
 
   drawText(`점수 ${score}`, 16, 32, 18, 'left');
   drawText(`레벨 ${level}`, W / 2, 32, 18, 'center', 0.8);
