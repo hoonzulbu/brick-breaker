@@ -20,6 +20,7 @@
 <body>
 <canvas id="game"></canvas>
 <p>← → 또는 마우스/터치로 패들 이동 · 스페이스바(탭)로 시작 · P로 일시정지</p>
+<p>아이템: ↔ 패들 확장 · 느 느린 공 · 관 관통 · ♥ 목숨 +1</p>
 
 <script>
 const cv = document.getElementById('game');
@@ -46,9 +47,36 @@ const keys = {};
 const ITEM_CHANCE = 0.2;         // 벽돌을 깰 때 아이템이 나올 확률
 const ITEM_SIZE = 18, ITEM_SPEED = 2.5;
 const PADDLE_BASE_W = 90;
-const WIDE_TIME = 5000;          // 확장 지속 시간(ms)
+const EFFECT_TIME = 5000;        // 아이템 효과 지속 시간(ms)
+const ITEM_TYPES = {
+  wide:   { color: '#7bd9a5', label: '↔' },   // 패들 확장
+  slow:   { color: '#6ec1ff', label: '느' },   // 공 느리게
+  pierce: { color: '#ffb347', label: '관' },   // 벽돌 관통
+  life:   { color: '#ff7a6b', label: '♥' },   // 목숨 +1
+};
+const ITEM_KEYS = Object.keys(ITEM_TYPES);
 let items = [];
-let wideLeft = 0;                // 남은 확장 시간(ms)
+let wideLeft = 0, slowLeft = 0, pierceLeft = 0;   // 남은 효과 시간(ms)
+const curSpeed = () => ball.speed * (slowLeft > 0 ? 0.6 : 1);
+
+function applyItem(type) {
+  if (type === 'wide')   { wideLeft = EFFECT_TIME; setPaddleWidth(PADDLE_BASE_W * 1.5); }
+  if (type === 'slow')   slowLeft = EFFECT_TIME;
+  if (type === 'pierce') pierceLeft = EFFECT_TIME;
+  if (type === 'life')   lives = Math.min(lives + 1, 5);
+}
+
+// ---- 레벨별 벽돌 모양 (r: 줄, c: 칸) ----
+const LAYOUTS = [
+  { name: '기본',     show: (r, c) => true },
+  { name: '체커보드', show: (r, c) => (r + c) % 2 === 0 },
+  { name: '피라미드', show: (r, c) => Math.abs(c - 3.5) <= r + 0.5 },
+  { name: '가로줄',   show: (r, c) => r % 2 === 0 },
+  { name: '세로줄',   show: (r, c) => c % 2 === 0 },
+  { name: '테두리',   show: (r, c) => r === 0 || r === ROWS - 1 || c === 0 || c === COLS - 1 },
+  { name: 'X자',      show: (r, c) => Math.abs(c - r * 1.75) < 1.1 || Math.abs(c - (7 - r * 1.75)) < 1.1 },
+];
+const curLayout = () => LAYOUTS[(level - 1) % LAYOUTS.length];
 
 // ---- 가속 ----
 const SPEED_UP_PER_SEC = 0.1;    // 초당 공 속도 증가량
@@ -62,7 +90,7 @@ function setPaddleWidth(w) {     // 중심은 유지한 채 길이만 변경
 
 function resetItems() {
   items = [];
-  wideLeft = 0;
+  wideLeft = 0; slowLeft = 0; pierceLeft = 0;
   setPaddleWidth(PADDLE_BASE_W);
 }
 
@@ -70,7 +98,7 @@ function buildBricks() {
   bricks = [];
   for (let r = 0; r < ROWS; r++)
     for (let c = 0; c < COLS; c++)
-      bricks.push({ x: OFFX + c * (BW + GAP), y: TOP + r * (BH + GAP), alive: true, color: COLORS[r % COLORS.length] });
+      if (curLayout().show(r, c)) bricks.push({ x: OFFX + c * (BW + GAP), y: TOP + r * (BH + GAP), alive: true, color: COLORS[r % COLORS.length] });
 }
 
 function resetBall() {
@@ -145,19 +173,23 @@ function update(dt) {
                    it.y - ITEM_SIZE / 2 <= paddle.y + paddle.h &&
                    it.x >= paddle.x - ITEM_SIZE / 2 &&
                    it.x <= paddle.x + paddle.w + ITEM_SIZE / 2;
-    if (caught) { wideLeft = WIDE_TIME; setPaddleWidth(PADDLE_BASE_W * 1.5); }
+    if (caught) applyItem(it.type);
     return !caught && it.y - ITEM_SIZE / 2 <= H;
   });
+  const ms = dt * 16.667;
   if (wideLeft > 0) {
-    wideLeft -= dt * 16.667;
+    wideLeft -= ms;
     if (wideLeft <= 0) { wideLeft = 0; setPaddleWidth(PADDLE_BASE_W); }
   }
+  slowLeft = Math.max(0, slowLeft - ms);
+  pierceLeft = Math.max(0, pierceLeft - ms);
 
   // 시간이 지날수록 공 가속
   ball.speed = Math.min(ball.speed + SPEED_UP_PER_SEC * dt / 60, MAX_SPEED);
   const mag = Math.hypot(ball.dx, ball.dy);
-  ball.dx *= ball.speed / mag;
-  ball.dy *= ball.speed / mag;
+  const k = curSpeed() / mag;
+  ball.dx *= k;
+  ball.dy *= k;
 
   ball.x += ball.dx * dt;
   ball.y += ball.dy * dt;
@@ -172,8 +204,8 @@ function update(dt) {
       ball.x >= paddle.x - ball.r && ball.x <= paddle.x + paddle.w + ball.r) {
     const hit = Math.max(-1, Math.min(1, (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2)));
     const angle = hit * 60 * Math.PI / 180;
-    ball.dx = Math.sin(angle) * ball.speed;
-    ball.dy = -Math.cos(angle) * ball.speed;
+    ball.dx = Math.sin(angle) * curSpeed();
+    ball.dy = -Math.cos(angle) * curSpeed();
     ball.y = paddle.y - ball.r;
   }
 
@@ -184,9 +216,10 @@ function update(dt) {
         ball.y + ball.r > b.y && ball.y - ball.r < b.y + BH) {
       b.alive = false;
       score += 10;
-      if (Math.random() < ITEM_CHANCE) items.push({ x: b.x + BW / 2, y: b.y + BH / 2 });
+      if (Math.random() < ITEM_CHANCE) items.push({ x: b.x + BW / 2, y: b.y + BH / 2, type: ITEM_KEYS[Math.floor(Math.random() * ITEM_KEYS.length)] });
       const overlapX = Math.min(ball.x + ball.r - b.x, b.x + BW - (ball.x - ball.r));
       const overlapY = Math.min(ball.y + ball.r - b.y, b.y + BH - (ball.y - ball.r));
+      if (pierceLeft > 0) continue;   // 관통 중에는 튕기지 않고 계속 부숨
       if (overlapX < overlapY) ball.dx = -ball.dx; else ball.dy = -ball.dy;
       break;
     }
@@ -228,17 +261,19 @@ function draw() {
 
   // 아이템 + 남은 시간 막대
   for (const it of items) {
-    ctx.fillStyle = '#7bd9a5';
+    const t = ITEM_TYPES[it.type];
+    ctx.fillStyle = t.color;
     ctx.beginPath(); ctx.roundRect(it.x - ITEM_SIZE / 2, it.y - ITEM_SIZE / 2, ITEM_SIZE, ITEM_SIZE, 5); ctx.fill();
     ctx.fillStyle = '#1c2140';
     ctx.font = '700 13px system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('↔', it.x, it.y + 5);
+    ctx.fillText(t.label, it.x, it.y + 5);
   }
-  if (wideLeft > 0) {
-    ctx.fillStyle = '#7bd9a5';
-    ctx.fillRect(0, H - 4, W * wideLeft / WIDE_TIME, 4);
-  }
+  [[wideLeft, 'wide'], [slowLeft, 'slow'], [pierceLeft, 'pierce']].forEach(([left, type], i) => {
+    if (left <= 0) return;
+    ctx.fillStyle = ITEM_TYPES[type].color;
+    ctx.fillRect(0, H - 4 - i * 6, W * left / EFFECT_TIME, 4);
+  });
 
   drawText(`점수 ${score}`, 16, 32, 18, 'left');
   drawText(`레벨 ${level}`, W / 2, 32, 18, 'center', 0.8);
@@ -246,7 +281,7 @@ function draw() {
   drawText('●'.repeat(lives), 16, 56, 14, 'left', 0.7);
 
   const overlay = {
-    ready:  ['스페이스바 또는 탭으로 시작', ''],
+    ready:  ['스페이스바 또는 탭으로 시작', `레벨 ${level} · ${curLayout().name}`],
     paused: ['일시정지', 'P를 눌러 계속'],
     over:   ['게임 오버', `점수 ${score} · 스페이스바 또는 탭으로 다시 시작`],
     clear:  ['레벨 클리어!', '스페이스바 또는 탭으로 다음 레벨'],
