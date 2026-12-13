@@ -46,8 +46,8 @@ const keys = {};
 // ---- 아이템 ----
 const ITEM_CHANCE = 0.35;        // 0.2 → 0.35 (아이템 확률 증가)
 const PADDLE_BASE_W = 80;        // 90 → 80 (패들이 좁아짐)
-const EFFECT_TIME = 4000;        // 5000 → 4000 (효과 시간 단축)
-const SPEED_UP_PER_SEC = 0.2;    // 0.1 → 0.2 (가속 2배)
+const EFFECT_TIME = 8000;        // 5000 → 4000 (효과 시간 단축)
+const SPEED_UP_PER_SEC = 0.4;    // 0.1 → 0.2 (가속 2배)
 const MAX_SPEED = 14;            // 12 → 14 (최대 속도 상향)
 
 const ITEM_SIZE = 18, ITEM_SPEED = 2.5;
@@ -56,23 +56,32 @@ const ITEM_TYPES = {
   slow:   { color: '#6ec1ff', label: '느' },   // 공 느리게
   pierce: { color: '#ffb347', label: '관' },   // 벽돌 관통
   life:   { color: '#ff7a6b', label: '♥' },   // 목숨 +1
+  bomb:   { color: '#c792ea', label: '폭' },   // 벽돌 8개 폭파  
 };
 const ITEM_KEYS = Object.keys(ITEM_TYPES);
 let items = [];
 let wideLeft = 0, slowLeft = 0, pierceLeft = 0;   // 남은 효과 시간(ms)
-const curSpeed = () => ball.speed * (slowLeft > 0 ? 0.6 : 1);
+const curSpeed = () => ball.speed * (slowLeft > 0 ? 0.4 : 1);
 
 function pickItem() {
   if (Math.random() < 0.1) return 'life';          // 목숨은 아이템 중 10%만
-  const others = ['wide', 'slow', 'pierce'];
+  const others = ['wide', 'slow', 'pierce', 'bomb'];  
   return others[Math.floor(Math.random() * others.length)];
 }
 
 function applyItem(type) {
-  if (type === 'wide')   { wideLeft = EFFECT_TIME; setPaddleWidth(PADDLE_BASE_W * 1.5); }
+  if (type === 'wide')   { wideLeft = EFFECT_TIME; setPaddleWidth(PADDLE_BASE_W * 2); }
   if (type === 'slow')   slowLeft = EFFECT_TIME;
   if (type === 'pierce') pierceLeft = EFFECT_TIME;
-  if (type === 'life')   lives = Math.min(lives + 1, 5);
+  if (type === 'life')   lives = Math.min(lives + 2, 5);
+  if (type === 'bomb') {
+    const alive = bricks.filter(b => b.alive);
+    for (let i = 0; i < 8 && alive.length; i++) {
+      const b = alive.splice(Math.floor(Math.random() * alive.length), 1)[0];
+      b.alive = false;
+      score += 10;
+    }
+  }
 }
 
 // ---- 레벨별 벽돌 모양 (r: 줄, c: 칸) ----
@@ -122,13 +131,13 @@ function launch() {
 }
 
 function newGame() {
-  score = 0; lives = 3; level = 1; ball.speed = 5;
+  score = 0; lives = 3; level = 1; ball.speed = 6;
   resetItems();
   buildBricks(); resetBall(); state = 'ready';
 }
 
 function nextLevel() {
-  level++; ball.speed = 5 + (level - 1) * 0.5;
+  level++; ball.speed = 6 + (level - 1) * 0.8;
   resetItems();
   buildBricks(); resetBall(); state = 'ready';
 }

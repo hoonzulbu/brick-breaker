@@ -93,6 +93,11 @@ const LAYOUTS = [
   { name: '세로줄',   show: (r, c) => c % 2 === 0 },
   { name: '테두리',   show: (r, c) => r === 0 || r === ROWS - 1 || c === 0 || c === COLS - 1 },
   { name: 'X자',      show: (r, c) => Math.abs(c - r * 1.75) < 1.1 || Math.abs(c - (7 - r * 1.75)) < 1.1 },
+  { name: '역피라미드', show: (r, c) => Math.abs(c - 3.5) <= (ROWS - 1 - r) + 0.5 },
+  { name: '다이아몬드', show: (r, c) => Math.abs(c - 3.5) + Math.abs(r - 2) * 1.5 <= 4 },
+  { name: '지그재그',   show: (r, c) => (c + (r % 2) * 2) % 4 < 2 },
+  { name: '십자',       show: (r, c) => c === 3 || c === 4 || r === 2 },
+  { name: '대각선',     show: (r, c) => (c - r + 8) % 4 < 2 },  
 ];
 const curLayout = () => LAYOUTS[(level - 1) % LAYOUTS.length];
 
