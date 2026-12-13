@@ -44,10 +44,13 @@ let bricks = [];
 const keys = {};
 
 // ---- 아이템 ----
-const ITEM_CHANCE = 0.2;         // 벽돌을 깰 때 아이템이 나올 확률
+const ITEM_CHANCE = 0.35;        // 0.2 → 0.35 (아이템 확률 증가)
+const PADDLE_BASE_W = 80;        // 90 → 80 (패들이 좁아짐)
+const EFFECT_TIME = 4000;        // 5000 → 4000 (효과 시간 단축)
+const SPEED_UP_PER_SEC = 0.2;    // 0.1 → 0.2 (가속 2배)
+const MAX_SPEED = 14;            // 12 → 14 (최대 속도 상향)
+
 const ITEM_SIZE = 18, ITEM_SPEED = 2.5;
-const PADDLE_BASE_W = 90;
-const EFFECT_TIME = 5000;        // 아이템 효과 지속 시간(ms)
 const ITEM_TYPES = {
   wide:   { color: '#7bd9a5', label: '↔' },   // 패들 확장
   slow:   { color: '#6ec1ff', label: '느' },   // 공 느리게
@@ -58,6 +61,12 @@ const ITEM_KEYS = Object.keys(ITEM_TYPES);
 let items = [];
 let wideLeft = 0, slowLeft = 0, pierceLeft = 0;   // 남은 효과 시간(ms)
 const curSpeed = () => ball.speed * (slowLeft > 0 ? 0.6 : 1);
+
+function pickItem() {
+  if (Math.random() < 0.1) return 'life';          // 목숨은 아이템 중 10%만
+  const others = ['wide', 'slow', 'pierce'];
+  return others[Math.floor(Math.random() * others.length)];
+}
 
 function applyItem(type) {
   if (type === 'wide')   { wideLeft = EFFECT_TIME; setPaddleWidth(PADDLE_BASE_W * 1.5); }
@@ -79,8 +88,6 @@ const LAYOUTS = [
 const curLayout = () => LAYOUTS[(level - 1) % LAYOUTS.length];
 
 // ---- 가속 ----
-const SPEED_UP_PER_SEC = 0.1;    // 초당 공 속도 증가량
-const MAX_SPEED = 12;            // 최대 속도
 
 function setPaddleWidth(w) {     // 중심은 유지한 채 길이만 변경
   const center = paddle.x + paddle.w / 2;
@@ -132,7 +139,35 @@ function saveHigh() {
     try { localStorage.setItem('brick-high', high); } catch (e) {}
   }
 }
+// ---- 이어하기 저장 ----
+const SAVE_KEY = 'brick-save';
 
+function saveGame() {
+  try {
+    if (state === 'over') { localStorage.removeItem(SAVE_KEY); return; }
+    const data = { score, lives, level, bricks: bricks.map(b => b.alive ? 1 : 0) };
+    if (state === 'clear') { data.level = level + 1; data.bricks = null; }  // 클리어했으면 다음 레벨부터
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  } catch (e) {}
+}
+
+function loadGame() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    if (!(d.lives > 0) || !Number.isFinite(d.score) || !(d.level >= 1)) return false;
+    score = d.score; lives = d.lives; level = d.level;
+    ball.speed = 5 + (level - 1) * 0.5;
+    resetItems();
+    buildBricks();
+    if (Array.isArray(d.bricks) && d.bricks.length === bricks.length)
+      bricks.forEach((b, i) => { b.alive = d.bricks[i] === 1; });
+    resetBall();
+    state = 'ready';
+    return true;
+  } catch (e) { return false; }
+}
 // ---- 입력 ----
 function action() {
   if (state === 'ready') launch();
@@ -216,7 +251,7 @@ function update(dt) {
         ball.y + ball.r > b.y && ball.y - ball.r < b.y + BH) {
       b.alive = false;
       score += 10;
-      if (Math.random() < ITEM_CHANCE) items.push({ x: b.x + BW / 2, y: b.y + BH / 2, type: ITEM_KEYS[Math.floor(Math.random() * ITEM_KEYS.length)] });
+      if (Math.random() < ITEM_CHANCE) items.push({ x: b.x + BW / 2, y: b.y + BH / 2, type: pickItem()});
       const overlapX = Math.min(ball.x + ball.r - b.x, b.x + BW - (ball.x - ball.r));
       const overlapY = Math.min(ball.y + ball.r - b.y, b.y + BH - (ball.y - ball.r));
       if (pierceLeft > 0) continue;   // 관통 중에는 튕기지 않고 계속 부숨
@@ -303,7 +338,11 @@ function loop(t) {
   requestAnimationFrame(loop);
 }
 
-newGame();
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
+addEventListener('pagehide', saveGame);
+setInterval(saveGame, 3000);
+
+if (!loadGame()) newGame();
 requestAnimationFrame(loop);
 </script>
 </body>
