@@ -132,7 +132,35 @@ function saveHigh() {
     try { localStorage.setItem('brick-high', high); } catch (e) {}
   }
 }
+// ---- 이어하기 저장 ----
+const SAVE_KEY = 'brick-save';
 
+function saveGame() {
+  try {
+    if (state === 'over') { localStorage.removeItem(SAVE_KEY); return; }
+    const data = { score, lives, level, bricks: bricks.map(b => b.alive ? 1 : 0) };
+    if (state === 'clear') { data.level = level + 1; data.bricks = null; }  // 클리어했으면 다음 레벨부터
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+  } catch (e) {}
+}
+
+function loadGame() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    if (!(d.lives > 0) || !Number.isFinite(d.score) || !(d.level >= 1)) return false;
+    score = d.score; lives = d.lives; level = d.level;
+    ball.speed = 5 + (level - 1) * 0.5;
+    resetItems();
+    buildBricks();
+    if (Array.isArray(d.bricks) && d.bricks.length === bricks.length)
+      bricks.forEach((b, i) => { b.alive = d.bricks[i] === 1; });
+    resetBall();
+    state = 'ready';
+    return true;
+  } catch (e) { return false; }
+}
 // ---- 입력 ----
 function action() {
   if (state === 'ready') launch();
@@ -303,7 +331,11 @@ function loop(t) {
   requestAnimationFrame(loop);
 }
 
-newGame();
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
+addEventListener('pagehide', saveGame);
+setInterval(saveGame, 3000);
+
+if (!loadGame()) newGame();
 requestAnimationFrame(loop);
 </script>
 </body>
